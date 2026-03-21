@@ -166,7 +166,7 @@
     padding: 5px;
     cursor: pointer;
     border-radius: 3px;
-    transition: background 0.2s;
+    transition: background-color 0.2s ease;
 }
 
 .productselector-category-header:hover {
@@ -327,11 +327,11 @@
     background: #fff;
     border: 1px solid #e0e0e0;
     border-radius: 3px;
-    transition: background 0.2s;
+    transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 
 .productselector-price-item:hover {
-    background: #f0f8ff;
+    background-color: #f0f8ff;
     border-color: #2196F3;
 }
 

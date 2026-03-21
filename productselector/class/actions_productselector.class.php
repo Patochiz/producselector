@@ -542,53 +542,56 @@ class ActionsProductSelector
             <script type="text/javascript">
             $(document).ready(function() {
                 <?php echo $debugInfo; ?>
-                
+
+                var _psRetryCount = 0;
+                var _psMaxRetries = 5;
+                var _psRetryTimer = null;
+                var _psObserver = null;
+
                 // Function to add the product selector button
                 function addProductSelectorButton() {
                     // Find all possible product selectors
                     var selectors = [
-                        '#idprod',           // Standard product selector ID
-                        '#productid',        // Alternative ID
-                        '[name="idprod"]',   // By name attribute
-                        '[name="productid"]',// Alternative name
-                        '.prod_entry_mode_predef select', // Predefined product selector
-                        'select.minwidth200.maxwidth500', // By class combination
-                        'select[onchange*="pbq"]',         // Selector with price by qty
-                        'select[name*="prod"]'             // Any select with 'prod' in name
+                        '#idprod',
+                        '#productid',
+                        '[name="idprod"]',
+                        '[name="productid"]',
+                        '.prod_entry_mode_predef select',
+                        'select.minwidth200.maxwidth500',
+                        'select[onchange*="pbq"]',
+                        'select[name*="prod"]'
                     ];
-                    
+
                     var productSelector = null;
                     for (var i = 0; i < selectors.length; i++) {
                         var elem = $(selectors[i]).first();
                         if (elem.length > 0 && elem.is('select')) {
                             productSelector = elem;
-                            if (window.PRODUCTSELECTOR_CONFIG && window.PRODUCTSELECTOR_CONFIG.debug) {
-                                console.log('ProductSelector: Found selector with pattern:', selectors[i]);
-                            }
                             break;
                         }
                     }
-                    
+
                     if (!productSelector || productSelector.length === 0) {
-                        // Try again after a delay if not found
-                        setTimeout(addProductSelectorButton, 1000);
+                        // Retry with limit
+                        _psRetryCount++;
+                        if (_psRetryCount < _psMaxRetries) {
+                            _psRetryTimer = setTimeout(addProductSelectorButton, 1000);
+                        }
                         return;
                     }
-                    
+
                     // Check if button already exists
-                    if (productSelector.next().hasClass('productselector-btn')) {
+                    if ($('.productselector-btn').length > 0) {
                         return;
                     }
-                    
-                    // Create and add the button
+
                     var button = $('<button type="button" class="button productselector-btn" title="<?php echo $escapedTitle; ?>">');
                     button.html('<i class="fa fa-th-list"></i>');
-                    
-                    // Add click handler
+
                     button.on('click', function(e) {
                         e.preventDefault();
                         e.stopPropagation();
-                        
+
                         if (typeof ProductSelector !== 'undefined' && typeof ProductSelector.open === 'function') {
                             ProductSelector.open({
                                 context: <?php echo json_encode($data['context']); ?>,
@@ -598,40 +601,44 @@ class ActionsProductSelector
                                 type: <?php echo json_encode($data['type']); ?>,
                                 token: <?php echo json_encode($data['token']); ?>
                             });
-                        } else {
-                            console.error('ProductSelector module not loaded');
                         }
                     });
-                    
-                    // Insert button after the selector
-                    productSelector.after(' ').after(button);
-                    
-                    // If using Select2, we need to handle it differently
+
+                    // Insert button after the selector (or after Select2 container)
                     if (productSelector.hasClass('select2-hidden-accessible')) {
                         var select2Container = productSelector.next('.select2-container');
                         if (select2Container.length > 0) {
                             select2Container.after(' ').after(button);
+                        } else {
+                            productSelector.after(' ').after(button);
                         }
-                    }
-                    
-                    if (window.PRODUCTSELECTOR_CONFIG && window.PRODUCTSELECTOR_CONFIG.debug) {
-                        console.log('ProductSelector: Button added successfully for type:', <?php echo json_encode($data['type']); ?>);
-                        console.log('ProductSelector: Current URL:', window.location.href);
+                    } else {
+                        productSelector.after(' ').after(button);
                     }
                 }
-                
-                // Initial attempt to add button
+
+                // Initial attempt
                 addProductSelectorButton();
-                
-                // Also try when new lines are added dynamically
-                $(document).on('DOMNodeInserted', '.div-table-responsive-no-min, .liste', function(e) {
-                    setTimeout(addProductSelectorButton, 100);
-                });
-                
+
+                // MutationObserver instead of deprecated DOMNodeInserted
+                var observeTarget = document.querySelector('.div-table-responsive-no-min') || document.querySelector('.liste') || document.body;
+                if (typeof MutationObserver !== 'undefined') {
+                    _psObserver = new MutationObserver(function(mutations) {
+                        if ($('.productselector-btn').length === 0) {
+                            _psRetryCount = 0;
+                            addProductSelectorButton();
+                        }
+                    });
+                    _psObserver.observe(observeTarget, { childList: true, subtree: true });
+                }
+
                 // Handle AJAX form updates
                 if (typeof $.fn.ajaxComplete === 'function') {
                     $(document).ajaxComplete(function() {
-                        setTimeout(addProductSelectorButton, 100);
+                        if ($('.productselector-btn').length === 0) {
+                            _psRetryCount = 0;
+                            addProductSelectorButton();
+                        }
                     });
                 }
             });

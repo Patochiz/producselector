@@ -1,22 +1,23 @@
 /**
- * ProductSelector JavaScript Module - VERSION AMÉLIORÉE AVEC TRI PAR PRIX
+ * ProductSelector JavaScript Module — Optimized
  * Copyright (C) 2024 Patrick
- * 
- * Amélioration : Indicateurs visuels pour les produits avec prix
+ *
+ * Targeted DOM updates, product index, token cache, search debounce, memory-safe event handling
  */
 
 var ProductSelector = (function() {
     'use strict';
-    
+
     var config = {
         moduleUrl: '/custom/productselector',
         ajaxUrl: '/custom/productselector/ajax/get_products.php',
         showStock: true,
         showPrices: true,
         expandFirstLevel: false,
-        showLegend: true // NOUVEAU : Afficher la légende des indicateurs
+        showLegend: true,
+        debug: false
     };
-    
+
     var state = {
         isOpen: false,
         categories: [],
@@ -28,184 +29,332 @@ var ProductSelector = (function() {
         socid: 0,
         type: 'customer',
         context: '',
-        currentView: 'categories'
+        currentView: 'categories',
+        // Optimization: indexes
+        childrenMap: {},      // parentId => [category, ...]
+        productIndex: {},     // productId => product object
+        loadingCategories: {} // catId => true while loading
     };
-    
+
+    var _cachedToken = null;
+    var _searchDebounceTimer = null;
+
     /**
      * Initialize the module
      */
     function init() {
-        // Load configuration from DOM if available
         if (window.PRODUCTSELECTOR_CONFIG) {
             Object.assign(config, window.PRODUCTSELECTOR_CONFIG);
         }
     }
-    
+
     /**
      * Open the product selector popup
      */
     function open(options) {
         if (state.isOpen) return;
-        
-        // Update state with options
+
         state.targetSelector = options.targetSelector || null;
         state.socid = options.socid || 0;
         state.type = options.type || 'customer';
         state.context = options.context || '';
-        
-        // Create popup
+
         createPopup();
-        
-        // Load categories
         loadCategories();
-        
+
         state.isOpen = true;
     }
-    
+
     /**
-     * Close the popup
+     * Close the popup — clean up all references
      */
     function close() {
         if (!state.isOpen) return;
-        
+
         var popup = document.getElementById('productselector-popup');
         if (popup) {
             popup.remove();
         }
-        
+
+        // Clear debounce timer
+        if (_searchDebounceTimer) {
+            clearTimeout(_searchDebounceTimer);
+            _searchDebounceTimer = null;
+        }
+
         state.isOpen = false;
         state.expandedCategories = {};
         state.expandedProducts = {};
         state.searchResults = [];
         state.currentView = 'categories';
+        state.loadingCategories = {};
     }
-    
+
     /**
-     * Create the popup HTML structure
+     * Create the popup HTML structure — uses event delegation (no per-element listeners to leak)
      */
     function createPopup() {
         var popup = document.createElement('div');
         popup.id = 'productselector-popup';
         popup.className = 'productselector-popup';
-        
+
         var overlay = document.createElement('div');
         overlay.className = 'productselector-overlay';
-        overlay.onclick = close;
-        
+
         var modal = document.createElement('div');
         modal.className = 'productselector-modal';
-        
+
         var header = document.createElement('div');
         header.className = 'productselector-header';
-        header.innerHTML = `
-            <h3>Sélection de produit</h3>
-            <div class="productselector-search">
-                <input type="text" id="productselector-search" placeholder="Rechercher un produit..." />
-                <button type="button" class="button" onclick="ProductSelector.search()">
-                    <i class="fa fa-search"></i>
-                </button>
-            </div>
-            <button type="button" class="productselector-close" onclick="ProductSelector.close()">
-                <i class="fa fa-times"></i>
-            </button>
-        `;
-        
+        header.innerHTML = '<h3>Sélection de produit</h3>' +
+            '<div class="productselector-search">' +
+            '<input type="text" id="productselector-search" placeholder="Rechercher un produit..." />' +
+            '<button type="button" class="button" data-action="search">' +
+            '<i class="fa fa-search"></i>' +
+            '</button>' +
+            '</div>' +
+            '<button type="button" class="productselector-close" data-action="close">' +
+            '<i class="fa fa-times"></i>' +
+            '</button>';
+
         var content = document.createElement('div');
         content.className = 'productselector-content';
         content.id = 'productselector-content';
         content.innerHTML = '<div class="productselector-loading">Chargement...</div>';
-        
+
         modal.appendChild(header);
         modal.appendChild(content);
         popup.appendChild(overlay);
         popup.appendChild(modal);
-        
         document.body.appendChild(popup);
-        
-        // Add event listener for search on Enter key
-        document.getElementById('productselector-search').addEventListener('keypress', function(e) {
+
+        // Single delegated event handler for the whole popup
+        popup.addEventListener('click', handlePopupClick);
+
+        // Search input: Enter key + debounced input
+        var searchInput = document.getElementById('productselector-search');
+        searchInput.addEventListener('keypress', function(e) {
             if (e.key === 'Enter') {
+                if (_searchDebounceTimer) clearTimeout(_searchDebounceTimer);
                 search();
             }
         });
+        searchInput.addEventListener('input', function() {
+            if (_searchDebounceTimer) clearTimeout(_searchDebounceTimer);
+            var val = searchInput.value;
+            if (val.length < 2) {
+                // If cleared, go back to categories
+                _searchDebounceTimer = setTimeout(function() {
+                    if (state.currentView === 'search') {
+                        state.searchResults = [];
+                        state.currentView = 'categories';
+                        renderCategories();
+                    }
+                }, 300);
+            } else {
+                _searchDebounceTimer = setTimeout(search, 300);
+            }
+        });
     }
-    
+
     /**
-     * NOUVELLE FONCTION : Créer la légende des indicateurs
+     * Delegated click handler for the popup — replaces all inline onclick handlers
+     */
+    function handlePopupClick(e) {
+        var target = e.target;
+
+        // Walk up to find actionable element
+        var actionEl = target.closest('[data-action]');
+        if (actionEl) {
+            var action = actionEl.getAttribute('data-action');
+            if (action === 'close') {
+                close();
+                return;
+            }
+            if (action === 'search') {
+                if (_searchDebounceTimer) clearTimeout(_searchDebounceTimer);
+                search();
+                return;
+            }
+            if (action === 'toggle-category') {
+                toggleCategory(parseInt(actionEl.getAttribute('data-catid'), 10));
+                return;
+            }
+            if (action === 'toggle-product') {
+                toggleProduct(parseInt(actionEl.getAttribute('data-productid'), 10));
+                return;
+            }
+            if (action === 'select-product') {
+                selectProduct(
+                    parseInt(actionEl.getAttribute('data-productid'), 10),
+                    actionEl.getAttribute('data-productref'),
+                    parseInt(actionEl.getAttribute('data-priceindex'), 10)
+                );
+                return;
+            }
+        }
+
+        // Overlay click = close
+        if (target.classList.contains('productselector-overlay')) {
+            close();
+        }
+    }
+
+    /**
+     * Create the legend HTML
      */
     function createLegend() {
         if (!config.showLegend) return '';
-        
-        return `
-            <div class="productselector-legend">
-                <div class="productselector-legend-item">
-                    <span class="productselector-legend-color has-price"></span>
-                    <span>Produits avec prix (en priorité)</span>
-                </div>
-                <div class="productselector-legend-item">
-                    <span class="productselector-legend-color no-price"></span>
-                    <span>Produits sans prix</span>
-                </div>
-                <div class="productselector-legend-item">
-                    <span>💰</span>
-                    <span style="margin-left: 5px;">Produit avec prix</span>
-                </div>
-            </div>
-        `;
+
+        return '<div class="productselector-legend">' +
+            '<div class="productselector-legend-item">' +
+            '<span class="productselector-legend-color has-price"></span>' +
+            '<span>Produits avec prix (en priorité)</span>' +
+            '</div>' +
+            '<div class="productselector-legend-item">' +
+            '<span class="productselector-legend-color no-price"></span>' +
+            '<span>Produits sans prix</span>' +
+            '</div>' +
+            '</div>';
     }
-    
+
+    // -----------------------------------------------------------------------
+    // Category index helpers
+    // -----------------------------------------------------------------------
+
     /**
-     * Load categories from server
+     * Build children map from flat category array — O(n) once, then O(1) lookups
      */
+    function buildCategoryIndex() {
+        state.childrenMap = {};
+        state.categories.forEach(function(cat) {
+            if (cat.is_special) return;
+            var pid = cat.parent_id || 0;
+            if (!state.childrenMap[pid]) {
+                state.childrenMap[pid] = [];
+            }
+            state.childrenMap[pid].push(cat);
+        });
+    }
+
+    /**
+     * Index a product for O(1) lookup by ID
+     */
+    function indexProducts(products) {
+        products.forEach(function(p) {
+            state.productIndex[p.id] = p;
+        });
+    }
+
+    /**
+     * Find product by ID — O(1)
+     */
+    function findProductById(productId) {
+        if (state.productIndex[productId]) {
+            return state.productIndex[productId];
+        }
+        // Fallback: search results
+        if (state.searchResults && state.searchResults.length > 0) {
+            for (var i = 0; i < state.searchResults.length; i++) {
+                if (state.searchResults[i].id == productId) return state.searchResults[i];
+            }
+        }
+        return null;
+    }
+
+    // -----------------------------------------------------------------------
+    // Data loading
+    // -----------------------------------------------------------------------
+
     function loadCategories() {
         var formData = new FormData();
         formData.append('action', 'getcategories');
         formData.append('token', getToken());
-        
+
         fetch(config.ajaxUrl, {
             method: 'POST',
             body: formData
         })
-        .then(response => response.json())
-        .then(data => {
+        .then(function(response) { return response.json(); })
+        .then(function(data) {
             if (data.success) {
                 state.categories = data.categories;
+                buildCategoryIndex();
                 renderCategories();
             } else {
                 showError(data.error || 'Erreur lors du chargement des catégories');
             }
         })
-        .catch(error => {
+        .catch(function(error) {
             showError('Erreur réseau: ' + error.message);
         });
     }
-    
+
     /**
-     * Render categories tree
+     * Load products for a category — with double-click protection
+     */
+    function loadProducts(catId) {
+        if (state.loadingCategories[catId]) return;
+        state.loadingCategories[catId] = true;
+
+        var formData = new FormData();
+        formData.append('action', 'getproducts');
+        formData.append('catid', catId);
+        formData.append('socid', state.socid);
+        formData.append('type', state.type);
+        formData.append('token', getToken());
+
+        fetch(config.ajaxUrl, {
+            method: 'POST',
+            body: formData
+        })
+        .then(function(response) { return response.json(); })
+        .then(function(data) {
+            delete state.loadingCategories[catId];
+            if (data.success) {
+                state.products[catId] = data.products;
+                indexProducts(data.products);
+                // Targeted update: only re-render the expanded category
+                updateCategoryContent(catId);
+            } else {
+                showError(data.error || 'Erreur lors du chargement des produits');
+            }
+        })
+        .catch(function(error) {
+            delete state.loadingCategories[catId];
+            showError('Erreur réseau: ' + error.message);
+        });
+    }
+
+    // -----------------------------------------------------------------------
+    // Rendering
+    // -----------------------------------------------------------------------
+
+    /**
+     * Full render — only called on initial load or view switch
      */
     function renderCategories() {
         var content = document.getElementById('productselector-content');
         if (!content) return;
-        
-        // Marquer que nous sommes dans la vue catégories
+
         state.currentView = 'categories';
-        
-        var html = createLegend(); // NOUVEAU : Ajouter la légende
+
+        var html = createLegend();
         html += '<div class="productselector-tree">';
-        
-        // First render special categories (uncategorized products)
-        var specialCategories = state.categories.filter(cat => cat.is_special);
+
+        // Special categories
+        var specialCategories = state.categories.filter(function(cat) { return cat.is_special; });
         specialCategories.forEach(function(cat) {
             html += renderSpecialCategory(cat);
         });
-        
-        // Then render regular categories tree
-        html += renderCategoryLevel(0);
+
+        // Regular tree
+        html += renderCategoryLevel(0, 0);
         html += '</div>';
-        
+
         content.innerHTML = html;
-        
-        // Expand first level if configured
+
+        // Auto-expand first level if configured
         if (config.expandFirstLevel) {
             state.categories.forEach(function(cat) {
                 if ((cat.level === 0 || cat.is_special) && cat.has_products) {
@@ -214,393 +363,377 @@ var ProductSelector = (function() {
             });
         }
     }
-    
-    /**
-     * Render a special category (like uncategorized products)
-     */
+
     function renderSpecialCategory(cat) {
         var isExpanded = state.expandedCategories[cat.id] || false;
         var html = '';
-        
+
         html += '<ul class="productselector-level-special">';
-        html += '<li class="productselector-category special' + (isExpanded ? ' expanded' : '') + '">';
+        html += '<li class="productselector-category special' + (isExpanded ? ' expanded' : '') + '" data-catid="' + cat.id + '">';
         html += '<div class="productselector-category-header">';
-        
+
         if (cat.has_products) {
-            html += '<span class="productselector-toggle" onclick="ProductSelector.toggleCategory(' + cat.id + ')">';
+            html += '<span class="productselector-toggle" data-action="toggle-category" data-catid="' + cat.id + '">';
             html += isExpanded ? '▼' : '▶';
             html += '</span>';
         } else {
             html += '<span class="productselector-toggle-empty"></span>';
         }
-        
-        html += '<span class="productselector-category-label" onclick="ProductSelector.toggleCategory(' + cat.id + ')">';
+
+        html += '<span class="productselector-category-label" data-action="toggle-category" data-catid="' + cat.id + '">';
         html += escapeHtml(cat.label);
         html += '</span>';
         html += '</div>';
-        
+
         if (isExpanded) {
-            // Add info message for uncategorized products
+            html += '<div class="productselector-category-body" id="cat-body-' + cat.id + '">';
             if (cat.id === -1) {
-                html += '<div class="productselector-uncategorized-info">';
-                html += 'Ces produits ne sont assignés à aucune catégorie.';
-                html += '</div>';
+                html += '<div class="productselector-uncategorized-info">Ces produits ne sont assignés à aucune catégorie.</div>';
             }
-            
-            // Render products if loaded
             if (state.products[cat.id]) {
                 html += renderProducts(state.products[cat.id], cat.id);
+            } else {
+                html += '<div class="productselector-loading">Chargement...</div>';
             }
+            html += '</div>';
         }
-        
-        html += '</li>';
-        html += '</ul>';
-        
+
+        html += '</li></ul>';
         return html;
     }
-    
+
     /**
-     * Render a category level recursively
+     * Render category level — uses childrenMap for O(1) lookups instead of filter
      */
-    function renderCategoryLevel(parentId, level = 0) {
-        var html = '';
-        var categories = state.categories.filter(cat => cat.parent_id == parentId && !cat.is_special);
-        
-        if (categories.length === 0) return '';
-        
-        html += '<ul class="productselector-level-' + level + '">';
-        
-        categories.forEach(function(cat) {
-            var hasChildren = state.categories.some(c => c.parent_id == cat.id && !c.is_special);
+    function renderCategoryLevel(parentId, level) {
+        var children = state.childrenMap[parentId];
+        if (!children || children.length === 0) return '';
+
+        var html = '<ul class="productselector-level-' + level + '">';
+
+        children.forEach(function(cat) {
+            var hasChildren = !!state.childrenMap[cat.id];
             var isExpanded = state.expandedCategories[cat.id] || false;
-            
-            html += '<li class="productselector-category' + (isExpanded ? ' expanded' : '') + '">';
+
+            html += '<li class="productselector-category' + (isExpanded ? ' expanded' : '') + '" data-catid="' + cat.id + '">';
             html += '<div class="productselector-category-header">';
-            
+
             if (hasChildren || cat.has_products) {
-                html += '<span class="productselector-toggle" onclick="ProductSelector.toggleCategory(' + cat.id + ')">';
+                html += '<span class="productselector-toggle" data-action="toggle-category" data-catid="' + cat.id + '">';
                 html += isExpanded ? '▼' : '▶';
                 html += '</span>';
             } else {
                 html += '<span class="productselector-toggle-empty"></span>';
             }
-            
-            html += '<span class="productselector-category-label" onclick="ProductSelector.toggleCategory(' + cat.id + ')">';
+
+            html += '<span class="productselector-category-label" data-action="toggle-category" data-catid="' + cat.id + '">';
             html += escapeHtml(cat.label);
             html += '</span>';
             html += '</div>';
-            
+
             if (isExpanded) {
-                // Render subcategories
+                html += '<div class="productselector-category-body" id="cat-body-' + cat.id + '">';
+                // Sub-categories
                 var subHtml = renderCategoryLevel(cat.id, level + 1);
-                if (subHtml) {
-                    html += subHtml;
-                }
-                
-                // Render products if loaded
+                if (subHtml) html += subHtml;
+                // Products
                 if (state.products[cat.id]) {
                     html += renderProducts(state.products[cat.id], cat.id);
+                } else if (cat.has_products) {
+                    html += '<div class="productselector-loading">Chargement...</div>';
                 }
+                html += '</div>';
             }
-            
+
             html += '</li>';
         });
-        
+
         html += '</ul>';
-        
         return html;
     }
-    
+
     /**
-     * Toggle category expansion
+     * Targeted update: re-render only the content of a specific category
      */
+    function updateCategoryContent(catId) {
+        var catBody = document.getElementById('cat-body-' + catId);
+        if (!catBody) {
+            // Fallback: full re-render (e.g. first expand before body exists)
+            renderCategories();
+            return;
+        }
+
+        var html = '';
+        var cat = findCategory(catId);
+
+        if (cat && cat.id === -1) {
+            html += '<div class="productselector-uncategorized-info">Ces produits ne sont assignés à aucune catégorie.</div>';
+        }
+
+        // Sub-categories
+        if (state.childrenMap[catId]) {
+            html += renderCategoryLevel(catId, getCategoryLevel(catId) + 1);
+        }
+
+        // Products
+        if (state.products[catId]) {
+            html += renderProducts(state.products[catId], catId);
+        }
+
+        catBody.innerHTML = html;
+    }
+
+    function findCategory(catId) {
+        for (var i = 0; i < state.categories.length; i++) {
+            if (state.categories[i].id == catId) return state.categories[i];
+        }
+        return null;
+    }
+
+    function getCategoryLevel(catId) {
+        var cat = findCategory(catId);
+        return cat ? (cat.level || 0) : 0;
+    }
+
+    // -----------------------------------------------------------------------
+    // Category toggle — targeted DOM manipulation
+    // -----------------------------------------------------------------------
+
     function toggleCategory(catId) {
         var isExpanded = state.expandedCategories[catId] || false;
-        
+
         if (!isExpanded) {
-            // Expand category
+            // Expand
             state.expandedCategories[catId] = true;
-            
-            // Load products if not already loaded
-            if (!state.products[catId]) {
-                loadProducts(catId);
+
+            var catLi = document.querySelector('[data-catid="' + catId + '"].productselector-category');
+            if (catLi) {
+                catLi.classList.add('expanded');
+
+                // Update toggle arrow
+                var toggle = catLi.querySelector(':scope > .productselector-category-header > .productselector-toggle');
+                if (toggle) toggle.textContent = '▼';
+
+                // Create category body
+                var body = document.createElement('div');
+                body.className = 'productselector-category-body';
+                body.id = 'cat-body-' + catId;
+                body.innerHTML = '<div class="productselector-loading">Chargement...</div>';
+                catLi.appendChild(body);
+
+                // Load products if needed, or render immediately
+                if (!state.products[catId]) {
+                    loadProducts(catId);
+                } else {
+                    updateCategoryContent(catId);
+                }
             } else {
-                renderCategories();
+                // Element not found, full re-render
+                if (!state.products[catId]) {
+                    loadProducts(catId);
+                } else {
+                    renderCategories();
+                }
             }
         } else {
-            // Collapse category
+            // Collapse
             state.expandedCategories[catId] = false;
-            renderCategories();
-        }
-    }
-    
-    /**
-     * Load products for a category
-     */
-    function loadProducts(catId) {
-        var formData = new FormData();
-        formData.append('action', 'getproducts');
-        formData.append('catid', catId);
-        formData.append('socid', state.socid);
-        formData.append('type', state.type);
-        formData.append('token', getToken());
-        
-        fetch(config.ajaxUrl, {
-            method: 'POST',
-            body: formData
-        })
-        .then(response => response.json())
-        .then(data => {
-            if (data.success) {
-                state.products[catId] = data.products;
-                renderCategories();
+
+            var catLi = document.querySelector('[data-catid="' + catId + '"].productselector-category');
+            if (catLi) {
+                catLi.classList.remove('expanded');
+
+                var toggle = catLi.querySelector(':scope > .productselector-category-header > .productselector-toggle');
+                if (toggle) toggle.textContent = '▶';
+
+                var body = document.getElementById('cat-body-' + catId);
+                if (body) body.remove();
             } else {
-                showError(data.error || 'Erreur lors du chargement des produits');
+                renderCategories();
             }
-        })
-        .catch(error => {
-            showError('Erreur réseau: ' + error.message);
-        });
-    }
-    
-    /**
-     * FONCTION AMÉLIORÉE : Vérifier si un produit a un prix valide
-     */
-    function hasValidPrice(product) {
-        if (!product.prices || !Array.isArray(product.prices)) {
-            return false;
         }
-        
-        return product.prices.some(function(price) {
-            return price && typeof price.price === 'number' && price.price > 0;
-        });
     }
-    
-    /**
-     * Render products list
-     * @param {Array} products - Liste des produits
-     * @param {Number} catId - ID de la catégorie (optionnel, pour identifier le conteneur)
-     */
+
+    // -----------------------------------------------------------------------
+    // Product rendering
+    // -----------------------------------------------------------------------
+
     function renderProducts(products, catId) {
         if (!products || products.length === 0) {
             return '<div class="productselector-no-products">Aucun produit dans cette catégorie</div>';
         }
-        
+
         var containerId = catId ? 'products-container-' + catId : 'products-container';
         var html = '<ul class="productselector-products" id="' + containerId + '">';
-        
+
         products.forEach(function(product) {
             html += renderSingleProduct(product);
         });
-        
+
         html += '</ul>';
-        
         return html;
     }
-    
-    /**
-     * FONCTION AMÉLIORÉE : Rendre un seul produit avec indicateurs visuels
-     * @param {Object} product - Données du produit
-     */
+
+    function hasValidPrice(product) {
+        if (!product.prices || !Array.isArray(product.prices)) return false;
+        for (var i = 0; i < product.prices.length; i++) {
+            var p = product.prices[i];
+            if (p && typeof p.price === 'number' && p.price > 0) return true;
+        }
+        return false;
+    }
+
     function renderSingleProduct(product) {
         var isExpanded = state.expandedProducts[product.id] || false;
         var hasPrices = product.prices && product.prices.length > 1;
         var hasPrice = hasValidPrice(product);
-        
-        // NOUVEAU : Classes CSS pour distinguer les produits avec/sans prix
         var priceClass = hasPrice ? 'has-price' : 'no-price';
-        
+        var escapedRef = escapeHtml(product.ref);
+        var escapedLabel = escapeHtml(product.label);
+
         var html = '<li class="productselector-product ' + priceClass + (isExpanded ? ' expanded' : '') + '" id="product-' + product.id + '">';
         html += '<div class="productselector-product-header">';
-        
-        // Expand button if multiple prices
+
+        // Expand toggle for multiple prices
         if (hasPrices) {
-            html += '<span class="productselector-product-toggle" onclick="ProductSelector.toggleProduct(' + product.id + ')">';
+            html += '<span class="productselector-product-toggle" data-action="toggle-product" data-productid="' + product.id + '">';
             html += isExpanded ? '▼' : '▶';
             html += '</span>';
         } else {
             html += '<span class="productselector-toggle-empty"></span>';
         }
-        
+
         // Product info
         html += '<div class="productselector-product-info">';
-        html += '<span class="productselector-product-ref">' + escapeHtml(product.ref) + '</span>';
-        html += '<span class="productselector-product-label">' + escapeHtml(product.label) + '</span>';
-        
+        html += '<span class="productselector-product-ref">' + escapedRef + '</span>';
+        html += '<span class="productselector-product-label">' + escapedLabel + '</span>';
+
         if (product.unit) {
             html += '<span class="productselector-product-unit">(' + escapeHtml(product.unit) + ')</span>';
         }
-        
+
         if (config.showStock && product.stock !== null) {
             var stockClass = product.stock > 0 ? 'stock-ok' : 'stock-ko';
             html += '<span class="productselector-product-stock ' + stockClass + '">Stock: ' + product.stock + '</span>';
         }
-        
+
         html += '</div>';
-        
-        // Action button or price for simple product
+
+        // Action button for single-price product
         if (!hasPrices && product.prices && product.prices.length > 0) {
             var price = product.prices[0];
             html += '<div class="productselector-product-action">';
-            
+
             if (config.showPrices && hasPrice) {
                 html += '<span class="productselector-product-price">' + formatPrice(price.price) + ' €</span>';
             }
-            
-            // NOUVEAU : Texte différent selon la disponibilité du prix
+
             var buttonText = hasPrice ? 'Sélectionner' : 'Sélectionner (sans prix)';
             var buttonClass = 'button productselector-select-btn';
-            if (!hasPrice) {
-                buttonClass += ' button-secondary'; // Style différent pour les produits sans prix
-            }
-            
+            if (!hasPrice) buttonClass += ' button-secondary';
+
             html += '<button type="button" class="' + buttonClass + '" ';
-            html += 'onclick="ProductSelector.selectProduct(' + product.id + ', \'' + escapeHtml(product.ref) + '\', 0)">';
+            html += 'data-action="select-product" data-productid="' + product.id + '" data-productref="' + escapedRef + '" data-priceindex="0">';
             html += buttonText + '</button>';
             html += '</div>';
         }
-        
+
         html += '</div>';
-        
+
         // Expanded price list
         if (hasPrices && isExpanded) {
             html += '<div class="productselector-price-list" id="price-list-' + product.id + '">';
-            
+
             product.prices.forEach(function(price, index) {
                 html += '<div class="productselector-price-item">';
-                
-                // Price label
                 html += '<div class="productselector-price-info">';
                 html += '<span class="productselector-price-label">' + escapeHtml(price.label) + '</span>';
-                
+
                 if (price.discount > 0) {
                     html += '<span class="productselector-price-discount">-' + price.discount + '%</span>';
                 }
-                
+
                 if (config.showPrices && price.price > 0) {
                     html += '<span class="productselector-price-value">' + formatPrice(price.price) + ' € HT</span>';
                     html += '<span class="productselector-price-ttc">' + formatPrice(price.price_ttc) + ' € TTC</span>';
                 } else if (price.price <= 0) {
                     html += '<span class="productselector-price-value" style="color: #dc3545;">Prix non défini</span>';
                 }
-                
+
                 html += '</div>';
-                
-                // Select button
+
                 var priceButtonText = (price.price > 0) ? 'Sélectionner' : 'Sélectionner (sans prix)';
                 var priceButtonClass = 'button button-small productselector-select-btn';
-                if (price.price <= 0) {
-                    priceButtonClass += ' button-secondary';
-                }
-                
+                if (price.price <= 0) priceButtonClass += ' button-secondary';
+
                 html += '<button type="button" class="' + priceButtonClass + '" ';
-                html += 'onclick="ProductSelector.selectProduct(' + product.id + ', \'' + escapeHtml(product.ref) + '\', ' + index + ')">';
+                html += 'data-action="select-product" data-productid="' + product.id + '" data-productref="' + escapeHtml(product.ref) + '" data-priceindex="' + index + '">';
                 html += priceButtonText + '</button>';
-                
                 html += '</div>';
             });
-            
+
             html += '</div>';
         }
-        
+
         html += '</li>';
-        
         return html;
     }
-    
-    /**
-     * Trouver un produit par ID
-     */
-    function findProductById(productId) {
-        // Chercher d'abord dans les catégories
-        for (var catId in state.products) {
-            var found = state.products[catId].find(p => p.id == productId);
-            if (found) {
-                return found;
-            }
-        }
-        
-        // Puis chercher dans les résultats de recherche
-        if (state.searchResults && state.searchResults.length > 0) {
-            var found = state.searchResults.find(p => p.id == productId);
-            if (found) {
-                return found;
-            }
-        }
-        
-        return null;
-    }
-    
-    /**
-     * Toggle product expansion (pour multiple prices)
-     */
+
+    // -----------------------------------------------------------------------
+    // Product toggle — targeted DOM update
+    // -----------------------------------------------------------------------
+
     function toggleProduct(productId) {
-        // Mettre à jour l'état
         state.expandedProducts[productId] = !state.expandedProducts[productId];
-        
+
         var product = findProductById(productId);
-        
         if (!product) {
-            console.error('Produit non trouvé pour toggle:', productId);
+            if (config.debug) console.error('Product not found for toggle:', productId);
             return;
         }
-        
-        // Re-rendre seulement ce produit
+
         var productElement = document.getElementById('product-' + productId);
         if (productElement) {
             productElement.outerHTML = renderSingleProduct(product);
         } else {
-            console.warn('Élément produit non trouvé dans le DOM, fallback vers re-rendu complet');
+            // Fallback
             if (state.currentView === 'search') {
-                var content = document.getElementById('productselector-content');
-                var searchTerm = document.getElementById('productselector-search').value;
-                content.innerHTML = createLegend() + 
-                                  '<div class="productselector-search-results">' + 
-                                  '<h4>Résultats de recherche pour "' + escapeHtml(searchTerm) + '"</h4>' +
-                                  renderProducts(state.searchResults) + 
-                                  '</div>';
+                renderSearchResults();
             } else {
                 renderCategories();
             }
         }
     }
-    
-    /**
-     * Select a product and fill the form
-     */
+
+    // -----------------------------------------------------------------------
+    // Product selection
+    // -----------------------------------------------------------------------
+
     function selectProduct(productId, productRef, priceIndex) {
         var product = findProductById(productId);
-        
+
         if (!product) {
             showError('Produit non trouvé');
             return;
         }
-        
-        // Get the selected price
+
         var selectedPrice = product.prices[priceIndex] || product.prices[0];
-        
-        // Fill the product selector
+
         if (state.targetSelector) {
-            // If it's a select2 or similar
             if ($(state.targetSelector).hasClass('select2-hidden-accessible')) {
                 $(state.targetSelector).val(productId).trigger('change');
             } else {
-                // Standard select
                 $(state.targetSelector).val(productId);
-                
-                // Trigger change event for Dolibarr's JS
                 $(state.targetSelector).trigger('change');
             }
-            
-            // If there's a quantity field and we have a minimum quantity
+
             if (selectedPrice.qty_min > 1) {
                 var qtyField = $('input[name="qty"]').first();
                 if (qtyField.length && qtyField.val() < selectedPrice.qty_min) {
                     qtyField.val(selectedPrice.qty_min);
                 }
             }
-            
-            // If there's a discount field and we have a discount
+
             if (selectedPrice.discount > 0) {
                 var discountField = $('input[name="remise_percent"]').first();
                 if (discountField.length) {
@@ -608,95 +741,106 @@ var ProductSelector = (function() {
                 }
             }
         }
-        
-        // Close the popup
+
         close();
     }
-    
-    /**
-     * FONCTION AMÉLIORÉE : Search products avec légende
-     */
+
+    // -----------------------------------------------------------------------
+    // Search
+    // -----------------------------------------------------------------------
+
     function search() {
-        var searchTerm = document.getElementById('productselector-search').value;
-        
+        var searchInput = document.getElementById('productselector-search');
+        if (!searchInput) return;
+        var searchTerm = searchInput.value;
+
         if (searchTerm.length < 2) {
-            // Revenir à la vue catégories si recherche vide
             state.searchResults = [];
             state.currentView = 'categories';
             renderCategories();
             return;
         }
-        
+
         var formData = new FormData();
         formData.append('action', 'search');
         formData.append('search', searchTerm);
         formData.append('socid', state.socid);
         formData.append('type', state.type);
         formData.append('token', getToken());
-        
+
         var content = document.getElementById('productselector-content');
         content.innerHTML = '<div class="productselector-loading">Recherche...</div>';
-        
+
         fetch(config.ajaxUrl, {
             method: 'POST',
             body: formData
         })
-        .then(response => response.json())
-        .then(data => {
+        .then(function(response) { return response.json(); })
+        .then(function(data) {
             if (data.success) {
                 state.searchResults = data.products || [];
+                indexProducts(state.searchResults);
                 state.currentView = 'search';
-                
-                if (state.searchResults.length === 0) {
-                    content.innerHTML = createLegend() + '<div class="productselector-no-products">Aucun produit trouvé</div>';
-                } else {
-                    content.innerHTML = createLegend() + 
-                                      '<div class="productselector-search-results">' + 
-                                      '<h4>Résultats de recherche pour "' + escapeHtml(searchTerm) + '"</h4>' +
-                                      renderProducts(state.searchResults) + 
-                                      '</div>';
-                }
+                renderSearchResults();
             } else {
                 showError(data.error || 'Erreur lors de la recherche');
             }
         })
-        .catch(error => {
+        .catch(function(error) {
             showError('Erreur réseau: ' + error.message);
         });
     }
-    
+
+    function renderSearchResults() {
+        var content = document.getElementById('productselector-content');
+        if (!content) return;
+
+        var searchInput = document.getElementById('productselector-search');
+        var searchTerm = searchInput ? searchInput.value : '';
+
+        if (state.searchResults.length === 0) {
+            content.innerHTML = createLegend() + '<div class="productselector-no-products">Aucun produit trouvé</div>';
+        } else {
+            content.innerHTML = createLegend() +
+                '<div class="productselector-search-results">' +
+                '<h4>Résultats de recherche pour "' + escapeHtml(searchTerm) + '"</h4>' +
+                renderProducts(state.searchResults) +
+                '</div>';
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Utilities
+    // -----------------------------------------------------------------------
+
     /**
-     * Get CSRF token
+     * Get CSRF token — cached after first call
      */
     function getToken() {
-        // Try to get token from different possible sources
+        if (_cachedToken) return _cachedToken;
+
         var token = '';
-        
-        // From meta tag
+
         var meta = document.querySelector('meta[name="csrf-token"]');
         if (meta) {
             token = meta.getAttribute('content');
         }
-        
-        // From hidden input
+
         if (!token) {
             var input = document.querySelector('input[name="token"]');
             if (input) {
                 token = input.value;
             }
         }
-        
-        // From global variable
+
         if (!token && window.token) {
             token = window.token;
         }
-        
+
+        if (token) _cachedToken = token;
         return token;
     }
-    
-    /**
-     * Show error message
-     */
+
     function showError(message) {
         var content = document.getElementById('productselector-content');
         if (content) {
@@ -705,17 +849,11 @@ var ProductSelector = (function() {
             alert(message);
         }
     }
-    
-    /**
-     * Format price
-     */
+
     function formatPrice(price) {
         return parseFloat(price).toFixed(2).replace('.', ',');
     }
-    
-    /**
-     * Escape HTML
-     */
+
     function escapeHtml(text) {
         var map = {
             '&': '&amp;',
@@ -726,7 +864,7 @@ var ProductSelector = (function() {
         };
         return String(text).replace(/[&<>"']/g, function(m) { return map[m]; });
     }
-    
+
     // Public API
     return {
         init: init,

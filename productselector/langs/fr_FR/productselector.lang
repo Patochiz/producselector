@@ -1,0 +1,84 @@
+# Dolibarr language file - fr_FR - productselector
+# Copyright (C) 2024 Patrick
+
+# Module
+Module500500Name = Sélecteur de Produits
+Module500500Desc = Module pour sélectionner facilement des produits par catégories dans les documents
+
+# Admin
+ProductSelectorSetup = Configuration du Sélecteur de Produits
+ProductSelectorAbout = À propos du Sélecteur de Produits
+Settings = Paramètres
+About = À propos
+
+# Configuration
+ShowStock = Afficher le stock
+ShowStockDesc = Afficher les informations de stock dans le sélecteur de produits
+ShowPrices = Afficher les prix
+ShowPricesDesc = Afficher les prix des produits dans le sélecteur
+ExpandFirstLevel = Déplier le premier niveau
+ExpandFirstLevelDesc = Déplier automatiquement le premier niveau de catégories à l'ouverture
+
+# Interface
+ProductSelectorButton = Sélecteur de produits par catégories
+SelectProduct = Sélectionner un produit
+SearchProduct = Rechercher un produit...
+NoProductsFound = Aucun produit trouvé
+NoProductsInCategory = Aucun produit dans cette catégorie
+UncategorizedProducts = 📂 Produits non catégorisés
+UncategorizedPurchaseProducts = 📂 Produits d'achat non catégorisés
+Loading = Chargement...
+Error = Erreur
+Stock = Stock
+Unit = Unité
+StandardPrice = Prix standard
+CustomerPrice = Prix client spécifique
+SupplierPrice = Prix fournisseur
+QuantityPrice = Prix par quantité
+FromQuantity = À partir de %s unités
+Discount = Remise
+
+# Product Types
+SaleProducts = Produits en vente
+PurchaseProducts = Produits en achat
+SaleAndPurchaseProducts = Produits en vente et achat
+
+# Pages
+SupportedPages = Pages supportées
+Invoices = Factures
+Proposals = Devis / Propositions commerciales
+Orders = Commandes
+SupplierOrders = Commandes fournisseurs
+SupplierInvoices = Factures fournisseurs
+Contracts = Contrats
+Interventions = Interventions
+SupplierProposals = Propositions fournisseurs
+Active = Actif
+
+# Help
+HowToUse = Comment utiliser
+HowToUseDesc = Le module ajoute un bouton à côté du sélecteur de produits sur toutes les pages de création de documents (commandes, factures, devis, etc.). Cliquez sur ce bouton pour ouvrir une fenêtre avec vos produits organisés par catégories. Les produits avec plusieurs prix affichent une flèche pour déplier les différentes options de prix. Les produits sans catégorie sont regroupés dans une section spéciale. Le module filtre automatiquement les produits selon le type de document (vente ou achat).
+
+# About
+ProductSelectorLongDesc = Ce module facilite la sélection de produits en les organisant par catégories avec une interface intuitive. Il gère les prix multiples (remises quantitatives, prix clients spécifiques, prix fournisseurs) et affiche les informations de stock en temps réel. Inclut également l'accès aux produits non catégorisés et le filtrage automatique par type de document (vente/achat).
+Features = Fonctionnalités
+Feature1 = Organisation des produits par catégories avec arborescence dépliable
+Feature2 = Gestion complète des prix multiples (quantités, clients, fournisseurs)
+Feature3 = Affichage du stock en temps réel
+Feature4 = Recherche rapide de produits
+Feature5 = Intégration native avec tous les documents Dolibarr
+Feature6 = Expansion inline des prix multiples (Option B)
+Feature7 = Accès aux produits non catégorisés
+Feature8 = Filtrage automatique par type (produits en vente ou en achat)
+Author = Auteur
+License = Licence
+Support = Support
+SupportDesc = Pour toute question ou problème, veuillez contacter l'auteur du module.
+Changelog = Journal des modifications
+InitialRelease = Version initiale avec toutes les fonctionnalités de base
+
+# Technical
+TechnicalInfo = Informations techniques
+Version = Version
+Value = Valeur
+Dependencies = Dépendances

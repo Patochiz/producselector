@@ -1,0 +1,84 @@
+# Dolibarr language file - en_US - productselector
+# Copyright (C) 2024 Patrick
+
+# Module
+Module500500Name = Product Selector
+Module500500Desc = Module to easily select products by categories in documents
+
+# Admin
+ProductSelectorSetup = Product Selector Setup
+ProductSelectorAbout = About Product Selector
+Settings = Settings
+About = About
+
+# Configuration
+ShowStock = Show stock
+ShowStockDesc = Display stock information in the product selector
+ShowPrices = Show prices
+ShowPricesDesc = Display product prices in the selector
+ExpandFirstLevel = Expand first level
+ExpandFirstLevelDesc = Automatically expand the first level of categories when opening
+
+# Interface
+ProductSelectorButton = Product selector by categories
+SelectProduct = Select a product
+SearchProduct = Search for a product...
+NoProductsFound = No products found
+NoProductsInCategory = No products in this category
+UncategorizedProducts = 📂 Uncategorized Products
+UncategorizedPurchaseProducts = 📂 Uncategorized Purchase Products
+Loading = Loading...
+Error = Error
+Stock = Stock
+Unit = Unit
+StandardPrice = Standard price
+CustomerPrice = Customer specific price
+SupplierPrice = Supplier price
+QuantityPrice = Quantity price
+FromQuantity = From %s units
+Discount = Discount
+
+# Product Types
+SaleProducts = Products for sale
+PurchaseProducts = Products for purchase
+SaleAndPurchaseProducts = Products for sale and purchase
+
+# Pages
+SupportedPages = Supported pages
+Invoices = Invoices
+Proposals = Proposals / Quotes
+Orders = Orders
+SupplierOrders = Supplier orders
+SupplierInvoices = Supplier invoices
+Contracts = Contracts
+Interventions = Interventions
+SupplierProposals = Supplier proposals
+Active = Active
+
+# Help
+HowToUse = How to use
+HowToUseDesc = The module adds a button next to the product selector on all document creation pages (orders, invoices, quotes, etc.). Click this button to open a window with your products organized by categories. Products with multiple prices display an arrow to expand the different price options. Products without categories are grouped in a special section. The module automatically filters products based on document type (sale or purchase).
+
+# About
+ProductSelectorLongDesc = This module makes product selection easier by organizing them by categories with an intuitive interface. It handles multiple prices (quantity discounts, customer specific prices, supplier prices) and displays real-time stock information. Also includes access to uncategorized products and automatic filtering by document type (sale/purchase).
+Features = Features
+Feature1 = Product organization by categories with expandable tree
+Feature2 = Complete multiple price management (quantities, customers, suppliers)
+Feature3 = Real-time stock display
+Feature4 = Quick product search
+Feature5 = Native integration with all Dolibarr documents
+Feature6 = Inline expansion of multiple prices (Option B)
+Feature7 = Access to uncategorized products
+Feature8 = Automatic filtering by type (products for sale or purchase)
+Author = Author
+License = License
+Support = Support
+SupportDesc = For any questions or issues, please contact the module author.
+Changelog = Changelog
+InitialRelease = Initial release with all basic features
+
+# Technical
+TechnicalInfo = Technical information
+Version = Version
+Value = Value
+Dependencies = Dependencies

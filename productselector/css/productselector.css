@@ -105,11 +105,64 @@
     color: #333;
 }
 
-/* Content area */
-.productselector-content {
+/* Content area - two-panel layout */
+.productselector-content-wrapper {
+    flex: 1;
+    display: flex;
+    flex-direction: row;
+    overflow: hidden;
+    min-height: 0;
+}
+
+.productselector-panel-left {
+    flex: 0 0 30%;
+    max-width: 350px;
+    min-width: 200px;
+    overflow-y: auto;
+    padding: 15px;
+    border-right: 1px solid #ddd;
+    background: #fafafa;
+}
+
+.productselector-panel-right {
     flex: 1;
     overflow-y: auto;
     padding: 20px;
+}
+
+/* Placeholder message when no category selected */
+.productselector-placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    color: #999;
+    font-size: 16px;
+    font-style: italic;
+    text-align: center;
+    padding: 40px;
+}
+
+/* Header in right panel showing selected category name */
+.productselector-panel-header {
+    margin: 0 0 15px 0;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #e0e0e0;
+    font-size: 16px;
+    color: #333;
+}
+
+/* Selected category highlight */
+.productselector-category.selected > .productselector-category-header {
+    background: #e3f2fd;
+    border-left: 3px solid #2196F3;
+}
+
+/* Remove tree indentation for products in right panel */
+.productselector-panel-right .productselector-products {
+    border-left: none;
+    margin-left: 0;
+    padding-left: 0;
 }
 
 /* Loading */
@@ -421,22 +474,39 @@
         width: 95%;
         height: 90%;
     }
-    
+
     .productselector-header {
         flex-direction: column;
         align-items: stretch;
     }
-    
+
     .productselector-search {
         margin: 10px 0 0 0;
         max-width: none;
     }
-    
+
+    .productselector-content-wrapper {
+        flex-direction: column;
+    }
+
+    .productselector-panel-left {
+        flex: 0 0 auto;
+        max-width: none;
+        max-height: 40%;
+        border-right: none;
+        border-bottom: 1px solid #ddd;
+    }
+
+    .productselector-panel-right {
+        flex: 1;
+        min-height: 0;
+    }
+
     .productselector-product-info {
         flex-direction: column;
         align-items: flex-start;
     }
-    
+
     .productselector-price-info {
         flex-direction: column;
         align-items: flex-start;
@@ -522,6 +592,29 @@
         background: #3a3a2a;
         border-color: #4a4a3a;
         color: #d4c69a;
+    }
+
+    .productselector-panel-left {
+        background: #2b2b2b;
+        border-right-color: #444;
+    }
+
+    .productselector-panel-right {
+        background: #333;
+    }
+
+    .productselector-placeholder {
+        color: #777;
+    }
+
+    .productselector-panel-header {
+        color: #e0e0e0;
+        border-bottom-color: #444;
+    }
+
+    .productselector-category.selected > .productselector-category-header {
+        background: #1a3a5c;
+        border-left-color: #64b5f6;
     }
 }
 /* NOUVEAU : Section de légende pour expliquer les indicateurs */

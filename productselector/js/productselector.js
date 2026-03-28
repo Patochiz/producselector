@@ -30,6 +30,7 @@ var ProductSelector = (function() {
         type: 'customer',
         context: '',
         currentView: 'categories',
+        selectedCategoryId: null,
         // Optimization: indexes
         childrenMap: {},      // parentId => [category, ...]
         productIndex: {},     // productId => product object
@@ -87,6 +88,7 @@ var ProductSelector = (function() {
         state.expandedProducts = {};
         state.searchResults = [];
         state.currentView = 'categories';
+        state.selectedCategoryId = null;
         state.loadingCategories = {};
     }
 
@@ -117,13 +119,24 @@ var ProductSelector = (function() {
             '<i class="fa fa-times"></i>' +
             '</button>';
 
-        var content = document.createElement('div');
-        content.className = 'productselector-content';
-        content.id = 'productselector-content';
-        content.innerHTML = '<div class="productselector-loading">Chargement...</div>';
+        var contentWrapper = document.createElement('div');
+        contentWrapper.className = 'productselector-content-wrapper';
+
+        var panelLeft = document.createElement('div');
+        panelLeft.className = 'productselector-panel-left';
+        panelLeft.id = 'productselector-panel-left';
+        panelLeft.innerHTML = '<div class="productselector-loading">Chargement...</div>';
+
+        var panelRight = document.createElement('div');
+        panelRight.className = 'productselector-panel-right';
+        panelRight.id = 'productselector-panel-right';
+        panelRight.innerHTML = '<div class="productselector-placeholder">Sélectionnez une catégorie pour afficher les produits</div>';
+
+        contentWrapper.appendChild(panelLeft);
+        contentWrapper.appendChild(panelRight);
 
         modal.appendChild(header);
-        modal.appendChild(content);
+        modal.appendChild(contentWrapper);
         popup.appendChild(overlay);
         popup.appendChild(modal);
         document.body.appendChild(popup);
@@ -143,12 +156,19 @@ var ProductSelector = (function() {
             if (_searchDebounceTimer) clearTimeout(_searchDebounceTimer);
             var val = searchInput.value;
             if (val.length < 2) {
-                // If cleared, go back to categories
+                // If cleared, restore category view in right panel
                 _searchDebounceTimer = setTimeout(function() {
                     if (state.currentView === 'search') {
                         state.searchResults = [];
                         state.currentView = 'categories';
-                        renderCategories();
+                        if (state.selectedCategoryId && state.products[state.selectedCategoryId]) {
+                            renderProductPanel(state.selectedCategoryId);
+                        } else {
+                            var panelRight = document.getElementById('productselector-panel-right');
+                            if (panelRight) {
+                                panelRight.innerHTML = '<div class="productselector-placeholder">Sélectionnez une catégorie pour afficher les produits</div>';
+                            }
+                        }
                     }
                 }, 300);
             } else {
@@ -174,6 +194,10 @@ var ProductSelector = (function() {
             if (action === 'search') {
                 if (_searchDebounceTimer) clearTimeout(_searchDebounceTimer);
                 search();
+                return;
+            }
+            if (action === 'select-category') {
+                selectCategory(parseInt(actionEl.getAttribute('data-catid'), 10));
                 return;
             }
             if (action === 'toggle-category') {
@@ -314,8 +338,10 @@ var ProductSelector = (function() {
             if (data.success) {
                 state.products[catId] = data.products;
                 indexProducts(data.products);
-                // Targeted update: only re-render the expanded category
-                updateCategoryContent(catId);
+                // Render in right panel if this category is still selected
+                if (state.selectedCategoryId === catId) {
+                    renderProductPanel(catId);
+                }
             } else {
                 showError(data.error || 'Erreur lors du chargement des produits');
             }
@@ -334,13 +360,12 @@ var ProductSelector = (function() {
      * Full render — only called on initial load or view switch
      */
     function renderCategories() {
-        var content = document.getElementById('productselector-content');
-        if (!content) return;
+        var panelLeft = document.getElementById('productselector-panel-left');
+        if (!panelLeft) return;
 
         state.currentView = 'categories';
 
-        var html = createLegend();
-        html += '<div class="productselector-tree">';
+        var html = '<div class="productselector-tree">';
 
         // Special categories
         var specialCategories = state.categories.filter(function(cat) { return cat.is_special; });
@@ -352,51 +377,45 @@ var ProductSelector = (function() {
         html += renderCategoryLevel(0, 0);
         html += '</div>';
 
-        content.innerHTML = html;
+        panelLeft.innerHTML = html;
 
         // Auto-expand first level if configured
         if (config.expandFirstLevel) {
+            var firstSelected = false;
             state.categories.forEach(function(cat) {
                 if ((cat.level === 0 || cat.is_special) && cat.has_products) {
-                    toggleCategory(cat.id);
+                    state.expandedCategories[cat.id] = true;
+                    if (!firstSelected) {
+                        selectCategory(cat.id);
+                        firstSelected = true;
+                    }
                 }
             });
+            // Re-render tree with expanded state
+            html = '<div class="productselector-tree">';
+            specialCategories.forEach(function(cat) {
+                html += renderSpecialCategory(cat);
+            });
+            html += renderCategoryLevel(0, 0);
+            html += '</div>';
+            panelLeft.innerHTML = html;
         }
     }
 
     function renderSpecialCategory(cat) {
-        var isExpanded = state.expandedCategories[cat.id] || false;
+        var isSelected = state.selectedCategoryId === cat.id;
         var html = '';
 
         html += '<ul class="productselector-level-special">';
-        html += '<li class="productselector-category special' + (isExpanded ? ' expanded' : '') + '" data-catid="' + cat.id + '">';
+        html += '<li class="productselector-category special' + (isSelected ? ' selected' : '') + '" data-catid="' + cat.id + '">';
         html += '<div class="productselector-category-header">';
 
-        if (cat.has_products) {
-            html += '<span class="productselector-toggle" data-action="toggle-category" data-catid="' + cat.id + '">';
-            html += isExpanded ? '▼' : '▶';
-            html += '</span>';
-        } else {
-            html += '<span class="productselector-toggle-empty"></span>';
-        }
+        html += '<span class="productselector-toggle-empty"></span>';
 
-        html += '<span class="productselector-category-label" data-action="toggle-category" data-catid="' + cat.id + '">';
+        html += '<span class="productselector-category-label" data-action="select-category" data-catid="' + cat.id + '">';
         html += escapeHtml(cat.label);
         html += '</span>';
         html += '</div>';
-
-        if (isExpanded) {
-            html += '<div class="productselector-category-body" id="cat-body-' + cat.id + '">';
-            if (cat.id === -1) {
-                html += '<div class="productselector-uncategorized-info">Ces produits ne sont assignés à aucune catégorie.</div>';
-            }
-            if (state.products[cat.id]) {
-                html += renderProducts(state.products[cat.id], cat.id);
-            } else {
-                html += '<div class="productselector-loading">Chargement...</div>';
-            }
-            html += '</div>';
-        }
 
         html += '</li></ul>';
         return html;
@@ -414,11 +433,16 @@ var ProductSelector = (function() {
         children.forEach(function(cat) {
             var hasChildren = !!state.childrenMap[cat.id];
             var isExpanded = state.expandedCategories[cat.id] || false;
+            var isSelected = state.selectedCategoryId === cat.id;
 
-            html += '<li class="productselector-category' + (isExpanded ? ' expanded' : '') + '" data-catid="' + cat.id + '">';
+            var classes = 'productselector-category';
+            if (isExpanded) classes += ' expanded';
+            if (isSelected) classes += ' selected';
+
+            html += '<li class="' + classes + '" data-catid="' + cat.id + '">';
             html += '<div class="productselector-category-header">';
 
-            if (hasChildren || cat.has_products) {
+            if (hasChildren) {
                 html += '<span class="productselector-toggle" data-action="toggle-category" data-catid="' + cat.id + '">';
                 html += isExpanded ? '▼' : '▶';
                 html += '</span>';
@@ -426,22 +450,14 @@ var ProductSelector = (function() {
                 html += '<span class="productselector-toggle-empty"></span>';
             }
 
-            html += '<span class="productselector-category-label" data-action="toggle-category" data-catid="' + cat.id + '">';
+            html += '<span class="productselector-category-label" data-action="select-category" data-catid="' + cat.id + '">';
             html += escapeHtml(cat.label);
             html += '</span>';
             html += '</div>';
 
-            if (isExpanded) {
+            if (isExpanded && hasChildren) {
                 html += '<div class="productselector-category-body" id="cat-body-' + cat.id + '">';
-                // Sub-categories
-                var subHtml = renderCategoryLevel(cat.id, level + 1);
-                if (subHtml) html += subHtml;
-                // Products
-                if (state.products[cat.id]) {
-                    html += renderProducts(state.products[cat.id], cat.id);
-                } else if (cat.has_products) {
-                    html += '<div class="productselector-loading">Chargement...</div>';
-                }
+                html += renderCategoryLevel(cat.id, level + 1);
                 html += '</div>';
             }
 
@@ -453,31 +469,18 @@ var ProductSelector = (function() {
     }
 
     /**
-     * Targeted update: re-render only the content of a specific category
+     * Targeted update: re-render only the subcategories of a specific category
      */
     function updateCategoryContent(catId) {
         var catBody = document.getElementById('cat-body-' + catId);
         if (!catBody) {
-            // Fallback: full re-render (e.g. first expand before body exists)
             renderCategories();
             return;
         }
 
         var html = '';
-        var cat = findCategory(catId);
-
-        if (cat && cat.id === -1) {
-            html += '<div class="productselector-uncategorized-info">Ces produits ne sont assignés à aucune catégorie.</div>';
-        }
-
-        // Sub-categories
         if (state.childrenMap[catId]) {
             html += renderCategoryLevel(catId, getCategoryLevel(catId) + 1);
-        }
-
-        // Products
-        if (state.products[catId]) {
-            html += renderProducts(state.products[catId], catId);
         }
 
         catBody.innerHTML = html;
@@ -496,6 +499,69 @@ var ProductSelector = (function() {
     }
 
     // -----------------------------------------------------------------------
+    // Category selection — loads products in right panel
+    // -----------------------------------------------------------------------
+
+    function selectCategory(catId) {
+        if (catId === state.selectedCategoryId) return;
+
+        state.selectedCategoryId = catId;
+
+        // Update visual highlight in tree
+        var prev = document.querySelector('.productselector-category.selected');
+        if (prev) prev.classList.remove('selected');
+
+        var curr = document.querySelector('[data-catid="' + catId + '"].productselector-category');
+        if (curr) curr.classList.add('selected');
+
+        // Clear search input if text present
+        var searchInput = document.getElementById('productselector-search');
+        if (searchInput && searchInput.value.length > 0) {
+            searchInput.value = '';
+            state.searchResults = [];
+            state.currentView = 'categories';
+        }
+
+        // Load or render products in right panel
+        var panelRight = document.getElementById('productselector-panel-right');
+        if (state.products[catId]) {
+            renderProductPanel(catId);
+        } else {
+            if (panelRight) {
+                panelRight.innerHTML = '<div class="productselector-loading">Chargement des produits...</div>';
+            }
+            loadProducts(catId);
+        }
+    }
+
+    /**
+     * Render products for the selected category in the right panel
+     */
+    function renderProductPanel(catId) {
+        var panelRight = document.getElementById('productselector-panel-right');
+        if (!panelRight) return;
+
+        var products = state.products[catId];
+        var cat = findCategory(catId);
+        var catLabel = cat ? escapeHtml(cat.label) : 'Catégorie';
+
+        var html = '<h3 class="productselector-panel-header">' + catLabel + '</h3>';
+        html += createLegend();
+
+        if (cat && cat.id === -1) {
+            html += '<div class="productselector-uncategorized-info">Ces produits ne sont assignés à aucune catégorie.</div>';
+        }
+
+        if (products && products.length > 0) {
+            html += renderProducts(products, catId);
+        } else {
+            html += '<div class="productselector-no-products">Aucun produit dans cette catégorie</div>';
+        }
+
+        panelRight.innerHTML = html;
+    }
+
+    // -----------------------------------------------------------------------
     // Category toggle — targeted DOM manipulation
     // -----------------------------------------------------------------------
 
@@ -503,40 +569,32 @@ var ProductSelector = (function() {
         var isExpanded = state.expandedCategories[catId] || false;
 
         if (!isExpanded) {
-            // Expand
+            // Expand subtree
             state.expandedCategories[catId] = true;
 
             var catLi = document.querySelector('[data-catid="' + catId + '"].productselector-category');
             if (catLi) {
                 catLi.classList.add('expanded');
 
-                // Update toggle arrow
                 var toggle = catLi.querySelector(':scope > .productselector-category-header > .productselector-toggle');
                 if (toggle) toggle.textContent = '▼';
 
-                // Create category body
-                var body = document.createElement('div');
-                body.className = 'productselector-category-body';
-                body.id = 'cat-body-' + catId;
-                body.innerHTML = '<div class="productselector-loading">Chargement...</div>';
-                catLi.appendChild(body);
-
-                // Load products if needed, or render immediately
-                if (!state.products[catId]) {
-                    loadProducts(catId);
-                } else {
-                    updateCategoryContent(catId);
+                // Create category body for subcategories only
+                if (state.childrenMap[catId]) {
+                    var body = document.createElement('div');
+                    body.className = 'productselector-category-body';
+                    body.id = 'cat-body-' + catId;
+                    body.innerHTML = renderCategoryLevel(catId, getCategoryLevel(catId) + 1);
+                    catLi.appendChild(body);
                 }
             } else {
-                // Element not found, full re-render
-                if (!state.products[catId]) {
-                    loadProducts(catId);
-                } else {
-                    renderCategories();
-                }
+                renderCategories();
             }
+
+            // Also select this category to show products in right panel
+            selectCategory(catId);
         } else {
-            // Collapse
+            // Collapse subtree
             state.expandedCategories[catId] = false;
 
             var catLi = document.querySelector('[data-catid="' + catId + '"].productselector-category');
@@ -699,8 +757,8 @@ var ProductSelector = (function() {
             // Fallback
             if (state.currentView === 'search') {
                 renderSearchResults();
-            } else {
-                renderCategories();
+            } else if (state.selectedCategoryId) {
+                renderProductPanel(state.selectedCategoryId);
             }
         }
     }
@@ -757,7 +815,15 @@ var ProductSelector = (function() {
         if (searchTerm.length < 2) {
             state.searchResults = [];
             state.currentView = 'categories';
-            renderCategories();
+            // Restore selected category products or show placeholder
+            if (state.selectedCategoryId && state.products[state.selectedCategoryId]) {
+                renderProductPanel(state.selectedCategoryId);
+            } else {
+                var panelRight = document.getElementById('productselector-panel-right');
+                if (panelRight) {
+                    panelRight.innerHTML = '<div class="productselector-placeholder">Sélectionnez une catégorie pour afficher les produits</div>';
+                }
+            }
             return;
         }
 
@@ -768,8 +834,10 @@ var ProductSelector = (function() {
         formData.append('type', state.type);
         formData.append('token', getToken());
 
-        var content = document.getElementById('productselector-content');
-        content.innerHTML = '<div class="productselector-loading">Recherche...</div>';
+        var panelRight = document.getElementById('productselector-panel-right');
+        if (panelRight) {
+            panelRight.innerHTML = '<div class="productselector-loading">Recherche...</div>';
+        }
 
         fetch(config.ajaxUrl, {
             method: 'POST',
@@ -792,16 +860,16 @@ var ProductSelector = (function() {
     }
 
     function renderSearchResults() {
-        var content = document.getElementById('productselector-content');
-        if (!content) return;
+        var panelRight = document.getElementById('productselector-panel-right');
+        if (!panelRight) return;
 
         var searchInput = document.getElementById('productselector-search');
         var searchTerm = searchInput ? searchInput.value : '';
 
         if (state.searchResults.length === 0) {
-            content.innerHTML = createLegend() + '<div class="productselector-no-products">Aucun produit trouvé</div>';
+            panelRight.innerHTML = createLegend() + '<div class="productselector-no-products">Aucun produit trouvé</div>';
         } else {
-            content.innerHTML = createLegend() +
+            panelRight.innerHTML = createLegend() +
                 '<div class="productselector-search-results">' +
                 '<h4>Résultats de recherche pour "' + escapeHtml(searchTerm) + '"</h4>' +
                 renderProducts(state.searchResults) +
@@ -842,9 +910,9 @@ var ProductSelector = (function() {
     }
 
     function showError(message) {
-        var content = document.getElementById('productselector-content');
-        if (content) {
-            content.innerHTML = '<div class="productselector-error">' + escapeHtml(message) + '</div>';
+        var panelRight = document.getElementById('productselector-panel-right');
+        if (panelRight) {
+            panelRight.innerHTML = '<div class="productselector-error">' + escapeHtml(message) + '</div>';
         } else {
             alert(message);
         }

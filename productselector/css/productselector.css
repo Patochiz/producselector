@@ -158,6 +158,110 @@
     border-left: 3px solid #2196F3;
 }
 
+/* Multi-tag highlight */
+.productselector-category.tagged > .productselector-category-header {
+    background: #e8f5e9;
+    border-left: 3px solid #4caf50;
+}
+
+.productselector-category.selected.tagged > .productselector-category-header {
+    background: #e3f2fd;
+    border-left: 3px solid #2196F3;
+}
+
+/* Add tag button (+) on each category line */
+.productselector-add-tag-btn {
+    width: 22px;
+    height: 22px;
+    min-width: 22px;
+    border: 1px solid #ccc;
+    border-radius: 3px;
+    background: #fff;
+    color: #666;
+    font-size: 14px;
+    font-weight: bold;
+    line-height: 1;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-left: auto;
+    padding: 0;
+    flex-shrink: 0;
+    transition: all 0.15s ease;
+}
+
+.productselector-add-tag-btn:hover {
+    background: #4caf50;
+    border-color: #4caf50;
+    color: #fff;
+}
+
+.productselector-add-tag-btn.active {
+    background: #4caf50;
+    border-color: #4caf50;
+    color: #fff;
+}
+
+/* Active tags bar in right panel */
+.productselector-active-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 12px;
+    padding: 8px 10px;
+    background: #f5f5f5;
+    border-radius: 4px;
+    border: 1px solid #e0e0e0;
+    align-items: center;
+}
+
+.productselector-active-tags-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: #666;
+    margin-right: 4px;
+}
+
+.productselector-tag-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px;
+    background: #4caf50;
+    color: #fff;
+    border-radius: 12px;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.productselector-tag-remove {
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: bold;
+    opacity: 0.8;
+    line-height: 1;
+}
+
+.productselector-tag-remove:hover {
+    opacity: 1;
+}
+
+.productselector-clear-tags {
+    background: none;
+    border: 1px solid #ccc;
+    border-radius: 3px;
+    padding: 2px 8px;
+    font-size: 11px;
+    color: #666;
+    cursor: pointer;
+    margin-left: 4px;
+}
+
+.productselector-clear-tags:hover {
+    background: #eee;
+}
+
 /* Remove tree indentation for products in right panel */
 .productselector-panel-right .productselector-products {
     border-left: none;
@@ -615,6 +719,47 @@
     .productselector-category.selected > .productselector-category-header {
         background: #1a3a5c;
         border-left-color: #64b5f6;
+    }
+
+    .productselector-category.tagged > .productselector-category-header {
+        background: #1b3a1b;
+        border-left-color: #66bb6a;
+    }
+
+    .productselector-category.selected.tagged > .productselector-category-header {
+        background: #1a3a5c;
+        border-left-color: #64b5f6;
+    }
+
+    .productselector-add-tag-btn {
+        background: #444;
+        border-color: #555;
+        color: #aaa;
+    }
+
+    .productselector-add-tag-btn:hover,
+    .productselector-add-tag-btn.active {
+        background: #4caf50;
+        border-color: #4caf50;
+        color: #fff;
+    }
+
+    .productselector-active-tags {
+        background: #3a3a3a;
+        border-color: #555;
+    }
+
+    .productselector-active-tags-label {
+        color: #aaa;
+    }
+
+    .productselector-clear-tags {
+        border-color: #555;
+        color: #aaa;
+    }
+
+    .productselector-clear-tags:hover {
+        background: #444;
     }
 }
 /* NOUVEAU : Section de légende pour expliquer les indicateurs */

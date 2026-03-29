@@ -92,6 +92,11 @@ try {
             $response = handleGetProducts($catid, $socid, $type);
             break;
 
+        case 'getproductsbytags':
+            $catids = GETPOST('catids', 'alpha');
+            $response = handleGetProductsByTags($catids, $socid, $type);
+            break;
+
         case 'search':
             $response = handleSearch($search, $socid, $type);
             break;
@@ -362,6 +367,128 @@ function getCategoryProducts($catid, $socid, $type)
         );
 
         // If no batch prices available, build base price from product row
+        if (empty($product_data['prices'])) {
+            $product_data['prices'] = array(array(
+                'type' => 'standard',
+                'qty_min' => 1,
+                'qty_max' => null,
+                'price' => (float)$obj->price,
+                'price_ttc' => (float)$obj->price_ttc,
+                'tva_tx' => (float)$obj->tva_tx,
+                'discount' => 0,
+                'label' => 'Standard'
+            ));
+        }
+
+        $productsWithData[] = $product_data;
+    }
+
+    return sortProductsByPrice($productsWithData);
+}
+
+/**
+ * Handle get products by multiple tags (intersection)
+ */
+function handleGetProductsByTags($catids, $socid, $type)
+{
+    global $db, $isDebug;
+
+    try {
+        $catIdArray = array_map('intval', array_filter(explode(',', $catids), 'strlen'));
+
+        if (empty($catIdArray)) {
+            return array('success' => false, 'error' => 'No category IDs provided');
+        }
+
+        $products = getProductsByMultipleCategories($catIdArray, $socid, $type);
+
+        $result = array(
+            'success' => true,
+            'products' => $products,
+            'type' => $type
+        );
+
+        if ($isDebug) {
+            $result['debug_multitags'] = array(
+                'catids' => $catIdArray,
+                'type' => $type,
+                'socid' => $socid,
+                'count' => count($products)
+            );
+        }
+
+        return $result;
+
+    } catch (Exception $e) {
+        return array(
+            'success' => false,
+            'error' => 'Error loading products by tags: ' . $e->getMessage()
+        );
+    }
+}
+
+/**
+ * Get products belonging to ALL specified categories (intersection)
+ */
+function getProductsByMultipleCategories($catIdArray, $socid, $type)
+{
+    global $db;
+
+    $typeFilter = ($type == 'supplier') ? 'p.tobuy = 1' : 'p.tosell = 1';
+    $nbCats = count($catIdArray);
+    $catIdList = implode(',', $catIdArray);
+
+    // Products that appear in ALL specified categories
+    $sql = "SELECT p.rowid, p.ref, p.label, p.fk_product_type, p.fk_unit,";
+    $sql .= " p.price, p.price_ttc, p.tva_tx, p.tosell, p.tobuy";
+    if (isModEnabled('stock')) {
+        $sql .= ", p.stock as stock_reel";
+    }
+    $sql .= " FROM ".MAIN_DB_PREFIX."product as p";
+    $sql .= " INNER JOIN (";
+    $sql .= "   SELECT cp.fk_product FROM ".MAIN_DB_PREFIX."categorie_product as cp";
+    $sql .= "   WHERE cp.fk_categorie IN (".$catIdList.")";
+    $sql .= "   GROUP BY cp.fk_product";
+    $sql .= "   HAVING COUNT(DISTINCT cp.fk_categorie) = ".$nbCats;
+    $sql .= " ) as matched ON matched.fk_product = p.rowid";
+    $sql .= " WHERE ".$typeFilter;
+    $sql .= " AND p.entity IN (".getEntity('product').")";
+    $sql .= " ORDER BY p.ref ASC";
+
+    $resql = $db->query($sql);
+    if (!$resql) {
+        throw new Exception('Database query failed: ' . $db->lasterror());
+    }
+
+    $rows = array();
+    $productIds = array();
+    while ($obj = $db->fetch_object($resql)) {
+        $rows[] = $obj;
+        $productIds[] = (int)$obj->rowid;
+    }
+    $db->free($resql);
+
+    if (empty($productIds)) {
+        return array();
+    }
+
+    $pricesMap = batchLoadPrices($productIds, $socid, $type);
+    $unitLabels = getUnitLabelsMap();
+
+    $productsWithData = array();
+    foreach ($rows as $obj) {
+        $pid = (int)$obj->rowid;
+        $product_data = array(
+            'id' => $pid,
+            'ref' => $obj->ref,
+            'label' => $obj->label,
+            'type' => (int)$obj->fk_product_type,
+            'stock' => isModEnabled('stock') ? (isset($obj->stock_reel) ? (int)$obj->stock_reel : null) : null,
+            'unit' => !empty($obj->fk_unit) && isset($unitLabels[(int)$obj->fk_unit]) ? $unitLabels[(int)$obj->fk_unit] : '',
+            'prices' => isset($pricesMap[$pid]) ? $pricesMap[$pid] : array(),
+            'valid_for' => $type
+        );
+
         if (empty($product_data['prices'])) {
             $product_data['prices'] = array(array(
                 'type' => 'standard',
